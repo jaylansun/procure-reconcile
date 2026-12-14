@@ -6,15 +6,30 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
   "alembic>=1.14,<2",
   "argon2-cffi>=23.1,<26",
+  "defusedxml>=0.7",
   "fastapi>=0.115,<1",
+  "httpx>=0.28,<1",
+  "langgraph>=1,<2",
+  "langgraph-checkpoint-postgres>=3,<4",
+  "openpyxl>=3.1.5,<4",
+  "pillow>=11,<14",
   "psycopg[binary]>=3.2,<4",
   "pydantic-settings>=2.7,<3",
+  "pyobjc-framework-vision>=11,<13 ; sys_platform == 'darwin'",
+  "pypdfium2>=4.30,<6",
   "sqlalchemy>=2.0,<3",
   "uvicorn[standard]>=0.34,<1",
+  "xlrd>=2,<3",
 ]
 
 [dependency-groups]
-dev = ["httpx>=0.28,<1", "pytest>=8,<10", "ruff>=0.11,<1"]
+dev = [
+    "httpx>=0.28,<1",
+    "pytest>=8,<10",
+    "reportlab>=4.2,<5",
+    "ruff>=0.11,<1",
+    "xlwt==1.3.0",
+]
 
 [tool.uv]
 required-version = ">=0.12.10,<0.13"

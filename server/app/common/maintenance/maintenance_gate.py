@@ -201,6 +201,33 @@ class MaintenanceGate:
             self._release(lock_fd, directory_fd)
 
     @contextmanager
+    def backup_window(self, *, timeout_seconds: float = 10) -> Iterator[None]:
+        """在线导出与所有写入及发布独占操作互斥，从不改写发布标记。
+
+        发布方先标记时导出立即停止；导出已取得锁时发布方等候导出结束。
+        进程中断时由系统释放文件锁，不会留下需要手动解除的维护标记。
+        """
+        timeout_seconds = _timeout(timeout_seconds)
+        directory_fd = lock_fd = None
+        try:
+            directory_fd = self._directory(create=True)
+            lock_fd = self._lock(directory_fd)
+            self._wait(
+                lock_fd, fcntl.LOCK_EX, timeout_seconds, directory_fd=directory_fd, writing=True
+            )
+            if self._read_active(directory_fd):
+                raise _maintenance_error()
+        except BaseException as error:
+            self._release(lock_fd, directory_fd)
+            if isinstance(error, (OSError, ValueError, UnicodeError, RecursionError, AppError)):
+                raise _maintenance_error() from None
+            raise
+        try:
+            yield
+        finally:
+            self._release(lock_fd, directory_fd)
+
+    @contextmanager
     def exclusive(self, *, timeout_seconds: float = 60) -> Iterator[None]:
         """受控发布入口先设维护，再独占等待所有旧写者结束。
 

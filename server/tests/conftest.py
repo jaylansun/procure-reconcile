@@ -8,14 +8,8 @@ from alembic.config import Config
 from sqlalchemy import delete
 from sqlalchemy.engine import make_url
 
-from app.entity.administrator_do import AdministratorDO
-from app.entity.audit_event_do import AuditEventDO
-from app.entity.auth_session_do import AuthSessionDO
-from app.entity.command_record_do import CommandRecordDO
-from app.entity.stored_file_do import StoredFileDO
-from app.entity.supplier_do import SupplierDO
-from app.entity.unit_do import UnitDO
 from app.persistence.database import DatabaseManager, normalize_database_url
+from app.persistence.model_registry import metadata
 
 SERVER_ROOT = Path(__file__).resolve().parents[1]
 
@@ -38,23 +32,17 @@ def postgres_database():
     migration.attributes["database_url"] = supplied
     command.upgrade(migration, "head")
     database = DatabaseManager(supplied)
-    with database.sessions.begin() as session:
-        session.execute(delete(UnitDO))
-        session.execute(delete(SupplierDO))
-        session.execute(delete(AuditEventDO))
-        session.execute(delete(CommandRecordDO))
-        session.execute(delete(StoredFileDO))
-        session.execute(delete(AuthSessionDO))
-        session.execute(delete(AdministratorDO))
+
+    def clear_tables():
+        # 仅操作上面显式校验过的独立测试库，按外键逆序清理业务与检查点。
+        with database.sessions.begin() as session:
+            for table in reversed(metadata.sorted_tables):
+                if table.name != "checkpoint_migrations":
+                    session.execute(delete(table))
+
+    clear_tables()
     try:
         yield database
     finally:
-        with database.sessions.begin() as session:
-            session.execute(delete(UnitDO))
-            session.execute(delete(SupplierDO))
-            session.execute(delete(AuditEventDO))
-            session.execute(delete(CommandRecordDO))
-            session.execute(delete(StoredFileDO))
-            session.execute(delete(AuthSessionDO))
-            session.execute(delete(AdministratorDO))
+        clear_tables()
         database.close()

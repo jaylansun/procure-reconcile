@@ -1,0 +1,50 @@
+name: Windows desktop
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'client/**'
+      - 'scripts/client.mjs'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/windows-desktop.yml'
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Prepare build tools
+        shell: pwsh
+        run: |
+          npm install --global pnpm@11.25.0
+          rustup show
+          pnpm install --frozen-lockfile
+      - name: Verify Windows client
+        run: |
+          pnpm check:client
+          pnpm test:ui
+          cargo test --manifest-path client/src-tauri/Cargo.toml --locked --lib
+      - name: Build x64 installer
+        run: pnpm package:windows
+      - name: Record checksums
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem client/src-tauri/target/release/bundle/nsis/*.exe
+          if (-not $files) { throw 'Missing installer' }
+          $files | Get-FileHash -Algorithm SHA256 | ForEach-Object {
+            "$($_.Hash)  $(Split-Path -Leaf $_.Path)"
+          } | Set-Content client/src-tauri/target/release/bundle/nsis/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: procure-windows-x64-${{ github.sha }}
+          path: client/src-tauri/target/release/bundle/nsis/
+          if-no-files-found: error
+          retention-days: 14

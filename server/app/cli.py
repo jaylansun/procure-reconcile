@@ -1,6 +1,7 @@
 import argparse
 import getpass
 import sys
+from pathlib import Path
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -34,10 +35,14 @@ def main() -> int:
         "cleanup-files", help="显式回收超过宽限时间且没有数据库引用的原件"
     )
     cleanup.add_argument("--min-age-hours", type=_nonnegative_hours, default=24)
+    restore = commands.add_parser("restore-backup", help="向同版本、独立空库恢复可信桌面备份")
+    restore.add_argument("archive", type=Path)
+    restore.add_argument("--target-instance", required=True, help="须匹配隔离目标实例标识")
     args = parser.parse_args()
     if args.command == "init-admin" and not sys.stdin.isatty():
         parser.error("初始化必须在交互终端运行，密码不得通过命令行或管道传入")
-    configured = Settings()
+    # 隔离恢复不能意外读取当前项目的开发配置。
+    configured = Settings(_env_file=None) if args.command == "restore-backup" else Settings()
     if not configured.instance_id or not configured.database_url:
         parser.error("请配置稳定PROCURE_INSTANCE_ID和PROCURE_DATABASE_URL")
     database = DatabaseManager(configured.database_url.get_secret_value())
@@ -45,6 +50,24 @@ def main() -> int:
         getattr(configured, "maintenance_dir", None) or configured.files_dir.parent / "maintenance"
     )
     try:
+        if args.command == "restore-backup":
+            from app.common.maintenance.restore import RestoreError, restore_backup
+
+            try:
+                count = restore_backup(
+                    database, configured, gate, args.archive, args.target_instance
+                )
+            except RestoreError as error:
+                print(f"恢复已停止，{error}", file=sys.stderr)
+                return 1
+            except Exception:
+                # COPY 和解压异常可能带有业务原文、凭据或绝对路径。
+                print(
+                    "恢复未确认成功，请检查隔离库、迁移版本、备份完整性与存储空间", file=sys.stderr
+                )
+                return 1
+            print(f"隔离恢复完成，已校验并写入{count}份附件。请在切换前核对业务与任务。")
+            return 0
         if args.command == "cleanup-files":
             with gate.writer():
                 store = FileStore(configured.files_dir, max_bytes=configured.max_file_bytes)

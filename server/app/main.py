@@ -32,8 +32,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        yield
-        database.close()
+        from app.common.jobs.runner import run_jobs
+
+        try:
+            with run_jobs(application.state):
+                yield
+        finally:
+            database.close()
 
     application = FastAPI(title="Procure Reconcile API", version="0.1.0", lifespan=lifespan)
     application.state.settings = configured
@@ -77,7 +82,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return response
 
     from app.controller.auth_controller import router as auth_router
+    from app.controller.conversion_controller import router as conversion_router
     from app.controller.file_controller import router as file_router
+    from app.controller.job_controller import router as job_router
+    from app.controller.maintenance_controller import router as maintenance_router
+    from app.controller.material_controller import router as material_router
+    from app.controller.order_controller import router as order_router
+    from app.controller.settlement_controller import router as settlement_router
     from app.controller.supplier_controller import router as supplier_router
     from app.controller.system_controller import router as system_router
     from app.controller.unit_controller import router as unit_router
@@ -87,6 +98,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(file_router)
     application.include_router(supplier_router)
     application.include_router(unit_router)
+    application.include_router(material_router)
+    application.include_router(conversion_router)
+    application.include_router(order_router)
+    application.include_router(settlement_router)
+    application.include_router(job_router)
+    application.include_router(maintenance_router)
     return application
 
 

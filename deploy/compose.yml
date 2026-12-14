@@ -19,6 +19,10 @@ services:
     restart: unless-stopped
     environment:
       PROCURE_ENVIRONMENT: production
+      PROCURE_MODEL_ENDPOINT: ${PROCURE_MODEL_ENDPOINT:-}
+      PROCURE_MODEL_NAME: ${PROCURE_MODEL_NAME:-}
+      PROCURE_MODEL_VISION: ${PROCURE_MODEL_VISION:-false}
+      PROCURE_MODEL_KEY: ${PROCURE_MODEL_KEY:-}
       PROCURE_INSTANCE_ID: ${PROCURE_INSTANCE_ID:?set stable deployment instance id}
       PROCURE_DATABASE_URL: ${PROCURE_DATABASE_URL:?set deployment application database URL}
       PROCURE_FILES_DIR: /app/data/files

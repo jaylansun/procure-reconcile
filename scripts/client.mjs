@@ -14,6 +14,7 @@ const common = ['--filter', '@procure-reconcile/client', 'tauri'];
 const commands = {
   dev: ['pnpm', [...common, 'dev', '--config', 'src-tauri/tauri.dev.conf.json']],
   check: ['cargo', ['check', '--manifest-path', 'client/src-tauri/Cargo.toml', '--locked']],
+  'package-acceptance': ['pnpm', [...common, 'build', '--config', 'src-tauri/tauri.acceptance.conf.json', '--bundles', 'app']],
   'package-intel': ['pnpm', [...common, 'build', '--target', 'x86_64-apple-darwin']],
   'package-arm64': ['pnpm', [...common, 'build', '--target', 'aarch64-apple-darwin']],
   'package-windows': ['pnpm', [...common, 'build', '--config', 'src-tauri/tauri.windows.conf.json']],

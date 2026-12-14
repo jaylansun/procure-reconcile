@@ -1,0 +1,45 @@
+# 本机验收专用。只发布回环端口，使用独立卷和独立随机口令，不读取部署凭据。
+name: procure-acceptance
+services:
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: procure_acceptance
+      POSTGRES_PASSWORD: ${ACCEPT_DB_ADMIN:?missing isolated database password}
+      PROCURE_APP_PASSWORD: ${ACCEPT_DB_APP:?missing isolated app password}
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./postgres/01-app-role.sh:/docker-entrypoint-initdb.d/01-app-role.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d procure_acceptance"]
+      interval: 2s
+      timeout: 4s
+      retries: 30
+  api:
+    image: procure-acceptance-api:local
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+      target: runtime
+    environment:
+      PROCURE_ENVIRONMENT: development
+      PROCURE_DATABASE_URL: postgresql+psycopg://procure_app:${ACCEPT_DB_APP:?missing isolated app password}@db:5432/procure_acceptance
+      PROCURE_INSTANCE_ID: ${ACCEPT_INSTANCE:?missing instance}
+      PROCURE_FILES_DIR: /app/data/files
+      PROCURE_MAINTENANCE_DIR: /app/data/maintenance
+    ports:
+      - "127.0.0.1:18082:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - files:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,json; assert json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/v1/system',timeout=4))['ready']"]
+      interval: 4s
+      timeout: 5s
+      retries: 20
+volumes:
+  database:
+  files:

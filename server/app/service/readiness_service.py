@@ -11,6 +11,7 @@ from app.entity.command_record_do import CommandRecordDO
 from app.entity.supplier_do import SupplierDO
 from app.entity.unit_do import UnitDO
 from app.persistence.database import DatabaseManager
+from app.persistence.model_registry import metadata
 from app.persistence.schema import MigrationMetadataError, expected_schema_heads
 
 
@@ -36,21 +37,13 @@ class ReadinessService:
                 if revisions != expected_schema_heads():
                     return ReadinessDTO(False, "schema_not_ready")
                 # 迁移版本与实际必需表同时校验，避免缺表时仍宣布服务就绪。
-                for table_name in (
-                    "administrators",
-                    "auth_sessions",
-                    "command_records",
-                    "audit_events",
-                    "stored_files",
-                    "suppliers",
-                    "units",
-                ):
-                    existing_table = session.scalar(
-                        text("SELECT to_regclass(:table_name)"),
-                        {"table_name": f"public.{table_name}"},
+                tables = set(
+                    session.scalars(
+                        text("SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname='public'")
                     )
-                    if existing_table is None:
-                        return ReadinessDTO(False, "schema_not_ready")
+                )
+                if not set(metadata.tables) <= tables:
+                    return ReadinessDTO(False, "schema_not_ready")
                 if not session.get(AdministratorDO, 1):
                     return ReadinessDTO(False, "administrator_not_initialized")
                 session.execute(select(AuthSessionDO.id).limit(1))

@@ -31,6 +31,12 @@
     "dev": "pnpm client:dev",
     "test:api:pg": "node scripts/test-postgres.mjs",
     "test:pg:configure": "node scripts/init-test.mjs",
-    "db:test:up": "docker compose --env-file .local/test-db.env -p procure-test -f deploy/compose.test.yml up -d --wait --wait-timeout 60"
+    "db:test:up": "docker compose --env-file .local/test-db.env -p procure-test -f deploy/compose.test.yml up -d --wait --wait-timeout 60",
+    "eval:parsers": "cd server && uv run --locked python ../evals/run_parsers.py",
+    "eval:model": "cd server && uv run --locked python ../evals/run_model.py",
+    "test:recovery": "node scripts/test-postgres.mjs tests/integration/test_job_recovery.py",
+    "acceptance:up": "node scripts/acceptance.mjs",
+    "acceptance:stop": "node scripts/acceptance.mjs stop",
+    "package:acceptance": "node scripts/client.mjs package-acceptance"
   }
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import {
-  ArrowLeft, ArrowRight, ArrowUpRight, Blocks, Check, ChevronRight, CircleHelp,
+  Library, ArrowRight, ArrowUpRight, Blocks, Check, ChevronRight, CircleHelp,
   ClipboardList, Database, FileCheck2, Files, KeyRound, LayoutDashboard, Link2,
   LoaderCircle, LockKeyhole, LogOut, Monitor, PackageCheck, RefreshCw, Server,
   Settings2, ShieldCheck, TriangleAlert, Unplug, UserRound, X,
@@ -10,8 +10,18 @@ import { describeError, formatEnvironment, formatExpiry, hasNativeBridge, native
 import type { ClientError, ClientSnapshot } from './native';
 import appIcon from '../src-tauri/icons/icon.svg';
 
+import { resetRetries } from './business';
+import Overview from './Overview';
+import Catalog from './features/catalog/CatalogPage';
+import Orders from './features/orders/OrdersPage';
+import Documents from './features/documents/DocumentsPage';
+import type { Reviewed } from './features/documents/documents';
+import Maintenance from './Maintenance';
+import Reconciliation from './Reconciliation';
+
 const navigation = [
   { id: 'overview', label: '工作台', icon: LayoutDashboard, section: '工作空间' },
+  { id: 'catalog', label: '基础资料', icon: Library, description: '维护供应商、物料规格、计量单位和换算关系。' },
   { id: 'orders', label: '采购订单', icon: ClipboardList, description: '集中记录采购约定，查看订单行与交付进度。' },
   { id: 'receipts', label: '收货管理', icon: PackageCheck, description: '按订单登记实际到货、接受数量与问题数量。' },
   { id: 'returns', label: '退货管理', icon: ArrowUpRight, description: '关联来源收货，保留退回、换货和后续处置记录。' },
@@ -29,7 +39,23 @@ function Status({ children, tone = 'neutral', dot = false }: {
 
 function App() {
   const native = hasNativeBridge();
-  const [page, setPage] = useState('overview');
+  const [page, changePage] = useState('overview');
+  const [reviewed, setReviewed] = useState<Reviewed>();
+  function setPage(next: string, source?: Reviewed) {
+    setReviewed(source);
+    changePage(next);
+    window.scrollTo(0, 0);
+  }
+  useEffect(() => {
+    const expired = (event: Event) => {
+      const failure = (event as CustomEvent<ClientError>).detail;
+      setError(failure);
+      setSnapshot(previous => previous && { ...previous, session: null, system: null, workspace: null });
+      setPage('overview');
+    };
+    window.addEventListener('session-lost', expired);
+    return () => window.removeEventListener('session-lost', expired);
+  }, []);
   const [snapshot, setSnapshot] = useState<ClientSnapshot | null>(null);
   const [initializing, setInitializing] = useState(native);
   const [busy, setBusy] = useState<string | null>(null);
@@ -44,9 +70,10 @@ function App() {
   useEffect(() => {
     if (!native || initialized.current) return;
     initialized.current = true;
-    nativeCommand('bootstrap').then((result) => {
+    nativeCommand('bootstrap').then(async (result) => {
       setSnapshot(result);
       setAddress(result.baseUrl ?? '');
+      if (result.baseUrl) setSnapshot(await nativeCommand('connect_service'));
     }).catch((failure: unknown) => setError(describeError(failure)))
       .finally(() => setInitializing(false));
   }, [native]);
@@ -95,7 +122,8 @@ function App() {
   const disabled = !native || Boolean(busy) || initializing;
   const connectionChanged = address.trim().replace(/\/$/, '') !== (snapshot?.baseUrl ?? '');
   const verified = connected && !connectionChanged;
-  const notImplemented = page !== 'overview' && page !== 'settings';
+  useEffect(() => { resetRetries(); }, [snapshot?.baseUrl, session?.expires_at]);
+  const businessPage = page !== 'overview' && page !== 'settings';
   const checkedTime = checkedAt ? new Intl.DateTimeFormat('zh-CN', {
     hour: '2-digit', minute: '2-digit', hour12: false,
   }).format(checkedAt) : null;
@@ -163,7 +191,7 @@ function App() {
         </button>
       </form>}
       <div className="panel-footnote"><ShieldCheck size={14} />
-        <span>{session ? '会话由系统凭据存储保护' : verified ? '连接已就绪，可以登录' : '请先完成服务连接验证'}</span>
+        <span>{session ? '退出登录不会中断服务端任务' : verified ? '连接已就绪，可以登录' : '请先完成服务连接验证'}</span>
       </div>
     </section>;
   }
@@ -200,9 +228,9 @@ function App() {
 
       <main><div className="page-content">
         <div className="page-heading">
-          <div><h1>{selected.label}</h1><p>{notImplemented ? selected.description : page === 'settings'
+          <div><h1>{selected.label}</h1><p>{businessPage ? selected.description : page === 'settings'
             ? '管理服务地址，查看当前客户端的连接环境。' : session
-              ? '查看服务与登录状态，准备开始今天的工作。' : '连接业务服务，登录后开始工作。'}</p></div>
+              ? '按业务进度查看采购、收货和单据任务。' : '连接业务服务，登录后开始工作。'}</p></div>
           {page === 'overview' && <button className="button button-secondary button-small" onClick={() => setPage('settings')}><Settings2 size={16} />连接设置</button>}
         </div>
 
@@ -214,22 +242,16 @@ function App() {
         {snapshot?.notice && <div className="message message-info" role="status"><CircleHelp size={18} /><p>{snapshot.notice}</p></div>}
         {initializing && <div className="initializing" role="status"><LoaderCircle size={17} className="spin" />正在读取桌面配置…</div>}
 
-        {notImplemented ? <section className="panel construction-panel">
-          <span className="construction-icon"><selected.icon size={30} strokeWidth={1.5} /></span>
-          <Status>尚未开放</Status><h2>{selected.label}</h2><p>{selected.description}</p>
-          <p className="construction-detail">此模块正在开发，当前版本可使用服务连接、账号登录与服务概况。</p>
-          <button className="button button-secondary" onClick={() => setPage('overview')}><ArrowLeft size={16} />返回工作台</button>
-        </section> : <>
-          <div className="setup-grid">{connectionCard()}{page === 'settings' ? <section className="panel settings-panel">
-            <div className="panel-heading"><span className="settings-icon"><ShieldCheck size={20} /></span>
-              <div><h2>环境与会话</h2><p>当前客户端的连接规则</p></div></div>
-            <div className="settings-body">
-              <div className="settings-row"><Server size={18} /><div><h3>环境独立</h3><p>开发与正式客户端分别保存配置，只连接匹配的服务环境。</p></div></div>
-              <div className="settings-row"><LockKeyhole size={18} /><div><h3>密码不落盘</h3><p>密码仅用于本次登录，不写入本机连接配置。</p></div></div>
-              <div className="settings-row"><KeyRound size={18} /><div><h3>系统管理会话</h3><p>登录会话保存在系统凭据存储，退出登录不会停止服务。</p></div></div>
-            </div>
-            <div className="panel-footnote"><Monitor size={14} /><span>当前环境：{snapshot ? formatEnvironment(snapshot.environment) : '等待桌面客户端识别'}</span></div>
-          </section> : loginCard()}</div>
+        {session && page !== 'settings' && <div className="business" key={page}>
+          {page === 'overview' && <Overview open={setPage} />}
+          {page === 'catalog' && <Catalog />}
+          {['orders','receipts','returns'].includes(page) && <Orders page={page} />}
+          {page === 'documents' && <Documents makeDraft={(kind, source) => setPage(kind === 'bill' ? 'reconciliation' : 'invoices', source)} />}
+          {['reconciliation','invoices'].includes(page) &&
+            <Reconciliation kind={page === 'invoices' ? 'invoice' : 'bill'} reviewed={reviewed} onLinked={() => setReviewed(undefined)} />}
+        </div>}
+        {(!session || page === 'settings') && <>
+          <div className="setup-grid">{connectionCard()}{loginCard()}</div>
 
           <section className="panel workspace-panel" aria-labelledby="workspace-title">
             <div className="workspace-heading"><div className="workspace-heading-title"><Server size={18} /><h2 id="workspace-title">服务概况</h2></div>
@@ -252,6 +274,7 @@ function App() {
             </div>}
           </section>
         </>}
+        {session && page === 'settings' && <div className="business maintenance"><Maintenance /></div>}
         <footer className="page-footer"><span>采购对账工作台</span><span><ShieldCheck size={13} />{native ? '桌面安全连接' : '浏览器界面预览'}</span></footer>
       </div></main>
     </div>

@@ -1,0 +1,18 @@
+{
+  "version": "2026.12.1",
+  "cases": [
+    {"name": "01-多工作表.xlsx", "set": "development", "pages": ["Bolt", "Nut"], "language": "zh"},
+    {"name": "02-旧版表格.xls", "set": "evaluation", "pages": ["Nut"], "language": "en"},
+    {"name": "03-文字跨页.pdf", "set": "development", "pages": ["Bolt", "Nut"], "language": "en"},
+    {"name": "04-扫描件.pdf", "set": "evaluation", "pages": ["Nut"], "scans": [1], "language": "en"},
+    {"name": "05-图片.png", "set": "evaluation", "pages": ["Bolt"], "scans": [1], "language": "en"},
+    {"name": "06-混合跨页.pdf", "set": "evaluation", "pages": ["Bolt", "Nut"], "scans": [2], "language": "en"},
+    {"name": "07-公式未缓存.xlsx", "set": "regression", "pages": ["Bolt"], "formula": true, "language": "zh"},
+    {"name": "08-照片.jpg", "set": "evaluation", "pages": ["Nut"], "scans": [1], "language": "en"}
+  ],
+  "header": {"supplier":"Atlas", "document_date":"2026-12-01"},
+  "lines": {
+    "Bolt": {"material":"Bolt", "unit":"pcs", "quantity":"20", "unit_price":"8", "tax_percent":"13", "gross":"160"},
+    "Nut": {"material":"Nut", "unit":"pcs", "quantity":"15", "unit_price":"4", "tax_percent":"13", "gross":"60"}
+  }
+}

@@ -380,6 +380,9 @@ try:
         raise RuntimeError('maintenance missing')
     if not ReadinessService.check(settings, database).ready:
         raise RuntimeError('underlying readiness failed')
+    from app.common.maintenance.diagnostics import versions
+    with database.engine.connect() as connection:
+        versions(connection)
     content = secrets.token_bytes(min(settings.max_file_bytes, 32))
     staged = store.stage([content])
     published = store.publish(staged)
@@ -464,6 +467,15 @@ try:
         or workspace.get('instance_id') != settings.instance_id
     ):
         raise RuntimeError('authenticated read failed')
+    from app.common.api_contract import API_VERSION, PURCHASING_CONTRACT
+    _, diagnostic = call('/api/v1/maintenance/diagnostics', token=token)
+    if diagnostic.get('contract') != PURCHASING_CONTRACT or system.get('api_version') != API_VERSION:
+        raise RuntimeError('purchasing contract mismatch')
+    for route in ('orders', 'settlements?kind=bill', 'settlements?kind=invoice', 'imports'):
+        separator = '&' if '?' in route else '?'
+        _, page = call('/api/v1/' + route + separator + 'limit=1', token=token)
+        if not isinstance(page.get('items'), list):
+            raise RuntimeError('purchasing read failed')
 finally:
     status, _ = call('/api/v1/auth/logout', 'POST', token=token)
     if status != 204:
@@ -596,7 +608,21 @@ class ReleaseController:
                 admins = int(self._psql(container, "SELECT count(*) FROM public.administrators"))
             except ValueError:
                 raise ReleaseError("invalid_database_probe") from None
-        return {"schema": schema, "administrators": admins}
+        # 旧版可能尚无业务表，只核对源库实际存在的表。SQL 标识符全部来自固定集合。
+        tracked = (
+            "orders", "order_lines", "receipts", "fulfilment_events", "settlements",
+            "allocations", "adjustments", "confirmations", "stored_files", "import_jobs",
+            "checkpoints", "checkpoint_blobs", "checkpoint_writes", "checkpoint_migrations",
+            "suppliers", "units", "materials", "conversions", "command_records", "audit_events",
+        )
+        names = set(self._psql(
+            container, "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname='public'"
+        ).splitlines())
+        counts = {}
+        for table in tracked:
+            if table in names:
+                counts[table] = int(self._psql(container, f"SELECT count(*) FROM public.{table}"))
+        return {"schema": schema, "administrators": admins, "rows": counts}
 
     def _backup(self) -> tuple[Path, dict]:
         directory = self.backups / self.release_id

@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, Request
 
+from app.common.api_contract import API_VERSION
 from app.common.dependencies import AuthDep
 from app.domain.vo.system_vo import SystemVO
 from app.service.readiness_service import ReadinessService
@@ -25,7 +26,7 @@ def system(request: Request) -> SystemVO:
         environment=configured.environment,
         instance_id=configured.instance_id or "unconfigured",
         app_version=request.app.version,
-        api_version="1",
+        api_version=API_VERSION,
         ready=status.ready and not maintenance,
         reason="maintenance" if maintenance else status.reason,
     )

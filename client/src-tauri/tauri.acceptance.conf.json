@@ -1,0 +1,10 @@
+{
+  "productName": "采购对账工作台 · 验收",
+  "identifier": "com.procurereconcile.desktop.acceptance.dev",
+  "app": {
+    "windows": [
+      { "label": "main", "title": "采购对账工作台 · 本机验收", "width": 1280, "height": 850, "minWidth": 980, "minHeight": 720 }
+    ]
+  },
+  "bundle": {"targets": ["app"]}
+}

@@ -1,3 +1,4 @@
+mod business;
 use reqwest::{Client, Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf, time::Duration};
@@ -696,11 +697,19 @@ pub fn run() {
                     }
                 },
                 Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => {
-                    if environment == Environment::Development {
+                    let initial_url = if app.config().identifier.ends_with(".acceptance.dev") {
+                        Some("http://127.0.0.1:18082".to_string())
+                    } else if environment == Environment::Development {
+                        Some("http://127.0.0.1:18081".to_string())
+                    } else {
+                        option_env!("PROCURE_DEFAULT_SERVER_URL")
+                            .and_then(|value| normalize_base_url(value).ok())
+                    };
+                    if let Some(base_url) = initial_url {
                         runtime.config = Some(ConnectionConfig {
                             schema_version: 1,
                             environment: environment.clone(),
-                            base_url: "http://127.0.0.1:18081".into(),
+                            base_url,
                             restore_session: false,
                         });
                     }
@@ -729,7 +738,10 @@ pub fn run() {
             connect_service,
             login,
             refresh_workspace,
-            logout
+            logout,
+            business::business_request,
+            business::upload_original,
+            business::download_document
         ])
         .run(tauri::generate_context!())
         .expect("桌面应用无法启动");
