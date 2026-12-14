@@ -6,7 +6,7 @@
 
 - Jenkins：`http://127.0.0.1:8080/job/procure-reconcile/`。
 - 正式API使用`https://sunjialedeMacBook-Pro.local:18443`。
-- 当前IP备用入口为`https://192.168.1.100:18443`，地址以实际网卡状态为准。
+- 2026 年 11 月 17 日记录的 IP 备用入口为`https://192.168.1.100:18443`，地址以实际网卡状态为准。
 - 本机诊断API：`http://127.0.0.1:18080`。
 - 管理员资料：本机忽略提交的`.local/production-admin.txt`，正式账号由用户指定，密码仅保存在本机私有记录及独立部署凭据中，不作为源码中的默认密码。
 - 独立部署配置：本机`.local/deploy.env`及Jenkins Secret file `procure-deploy-env`。首次初始化和认证冒烟需要独立bootstrap字段，已有管理员不会被覆盖；修改密码后需同步该凭据供发布验证。
@@ -29,7 +29,7 @@
 4. 注入本项目Secret file，启动一次性维护容器。跨任务目标flock和持久journal阻止重叠发布及无条件重试。
 5. 持久启用维护，停止并排空API，PG保持运行。逻辑dump与附件tar/逐文件SHA256配套保存，恢复到独立临时PG验证后才迁移。
 6. 待发布镜像显式执行一次Alembic。首次受控初始化管理员，已有账号必须匹配且不覆盖；候选验证schema、文件原子读写、维护中的HTTP状态及经CA/主机名校验的网关HTTPS。
-7. 开放后验证真实登录、会话、工作台和退出。全部通过才记录成功；失败保持维护与诊断现场，不自动覆盖数据库。
+7. 开放后验证登录、会话、工作台、业务契约、订单、对账单、发票、导入任务列表和退出。只读探针不会生成演示单据。全部通过才记录成功，失败保留现场，不自动覆盖数据库。
 
 首次初始化由Jenkins Secret file经stdin提供，只给短生命周期维护命令；不扩展普通CLI的明文参数，也不把bootstrap密码注入长期API。日常管理员CLI仍采用交互隐藏输入。
 
@@ -57,7 +57,13 @@ Jenkins构建页查看阶段和`.local/release-reports/release-<构建号>.jsonl
 
 未完成的发布再次运行会拒绝自动接续。操作人员须先核对失败阶段、镜像、实际schema、备份哈希和是否已有新写入，再选择向前修复；不能直接删除journal、取消维护标记或恢复旧备份来伪装成功。
 
-部署维护控制器当前只覆盖已实现的API、命令、上传和维护CLI；未来worker、LangGraph及检查点写入必须接入同一门禁后才能发布。桌面安装包仍分别构建，此流水线中的React构建不等于macOS/Windows安装验收。其他LAN设备的证书信任与网络可达性需在真实设备验收。
+API 的命令、原件、导入任务和 LangGraph 检查点共用维护门禁。部署维护时停止新任务领取并排空在途写入。控制器检查迁移、适配器版本及业务契约，恢复校验包括业务和检查点表。新镜像中含中英文 Tesseract 资源，首次构建需要能访问 Debian 软件源。
+
+## 业务配置与客户端交付
+
+默认禁用联网模型。只有在已经确认供应商、预算和数据发送范围后，才在采购项目专属 Secret file 中提供 `PROCURE_MODEL_ENDPOINT`、`PROCURE_MODEL_NAME`、`PROCURE_MODEL_KEY` 和 `PROCURE_MODEL_VISION`。参见[模型配置](../model-evaluation.md)。不在 Jenkinsfile、GitHub Actions、桌面程序、普通日志或示例文件中填写密钥。
+
+服务流水线构建 React 并运行测试。Mac 安装包由 macOS 单独构建，Windows x64 由仓库的 Windows desktop 工作流构建。安装包与服务需分别验收。正式客户端连接本机 OrbStack 的 HTTPS 服务，首次未预填时到「连接设置」填写地址。其他局域网设备还需核对证书和主机名。18082 仅用于本机验收，不参与正式部署。
 
 实际构建号、通过范围和发布结果以执行日志及Jenkins记录为准。
 

@@ -1,6 +1,6 @@
 # 后端业务开发接入指南
 
-更新于2026-11-17。当前分工为用户手写采购业务，助手负责公共基础设施、迁移衔接和全部测试。2026-11-16已授权将现有后端整理为分层目录及Service类。后续业务手写继续沿用这一分工，已确认的业务规则以 implementation-plan.md 为准。
+更新于 2026 年 12 月 14 日。项目使用分层目录与独立 Service 类。业务、迁移和测试直接在仓库中维护。规则依据[实施规划](implementation-plan.md)，验收可从[本机隔离环境](acceptance.md)开始。
 
 ## 类名与用途
 
@@ -60,7 +60,7 @@ pnpm db:migrate
 uv run --locked alembic upgrade head
 ```
 
-当前迁移头为`0005_units`，依次增加认证、命令、审计、原件元数据、供应商及单位资料表。显式迁移后，服务通过`ReadinessService.check()`核对数据库版本及就绪状态。
+本版迁移头为 `0008_imports`。在单位表之后，`0006_fulfilment` 建立物料、换算和履约表，`0007_reconciliation` 建立核对、确认、分配与调整表，`0008_imports` 建立原件任务及 LangGraph 检查点表。显式迁移后，`ReadinessService.check()` 核对实际版本集合、必需表和管理员状态。
 
 ## 一次业务写入怎样接入
 
@@ -178,7 +178,7 @@ result = CommandResultDTO(200, {"id": str(row.id), "version": row.version})
 
 首次内容导入返回201。不同命令导入相同内容返回200并复用同一 `file_id`，保留首次名称；同命令重试返回原状态和原结果。相同内容的其他原始显示名称，后续可由业务附件关联记录自行保存，不能覆盖原件元数据。
 
-文件名仅用于显示，不能包含路径。支持 `.xlsx/.xls/.pdf/.png/.jpg/.jpeg`，大小写不敏感；当前按后缀分配媒体类型，上传成功不代表内容已经被解析或确认格式有效。空文件拒绝。单文件默认25MiB是可调整的技术默认值，通过 `PROCURE_MAX_FILE_BYTES` 配置，尚不是已确认的业务额度。扫描、OCR、加密文件检测与候选提取继续在后续解析步骤实现。
+文件名仅用于显示，不能包含路径。支持 `.xlsx/.xls/.pdf/.png/.jpg/.jpeg`，大小写不敏感；当前按后缀分配媒体类型，上传成功不代表内容已经被解析或确认格式有效。空文件拒绝。单文件默认25MiB是可调整的技术默认值，通过 `PROCURE_MAX_FILE_BYTES` 配置，尚不是已确认的业务额度。上传后，单据中心另行创建导入任务，后台执行读取、OCR、密码保护检测和候选提取。默认资源上限及恢复边界见[导入与恢复说明](evaluation-baseline.md)。
 
 接收网络流时不持有业务SQL事务。暂存后，服务在内容锁内原子发布，再保存数据库引用。PG和文件系统没有跨资源原子事务：失败时重新加同一内容锁查引用后补偿；补偿失败宁可留下可回收孤儿，后续受控维护回收，避免删除已被成功引用的内容。下载缺失或损坏对象返回503，不返回磁盘路径。
 
@@ -196,11 +196,16 @@ uv run --locked python -m app.cli cleanup-files --min-age-hours 24
 
 ## 验证和继续开发
 
-全部测试交给助手。仓库根 `pnpm test:api:pg` 使用独立测试PG并运行整套后端测试；未配置测试PG导致的跳过不算验证通过。不要在开发/正式库运行会清表的测试。验证证据见 execution-log.md。
+仓库根 `pnpm test:api:pg` 在独立测试 PG 运行整套后端测试，`pnpm test:recovery` 单独验证导入恢复。测试会清理测试库，禁止连接开发库、验收库或正式库。跳过的集成用例不计入通过数。证据见[执行日志](execution-log.md)。
 
-供应商后端已有新增、修改、详情和列表接口，单位手写业务本轮接入相同公共机制。单位接口真实PG集成已通过，D09接着完成资料页面、物料规格及经确认的单位换算，完整回归及发布结果见执行日志。D09验收基础资料管理和独立选择组件，订单页面集成随D10验证。
+### 从采购订单追到跨期调整
 
-新增业务沿用Controller、Service、Repository、Entity和Domain的分层入口。助手负责迁移、导入注册和测试衔接，业务实现由用户在对应Service类中手写。
+1. 从 `app/controller/order_controller.py` 的生效或 `events` 请求进入 `OrderService` 和 `FulfilmentService`。对照 `order_projection_service.py` 检查应交量、净接受、待处置及待补量，留意超收退回与普通退货的区别。
+2. 看 `app/service/source_candidate_service.py` 如何按供应商、期间、物料及单位筛选来源。`ReconciliationService` 分别处理账单与发票的分配、复核和确认，确认前会重新计算并核实每个差异行的理由。
+3. 看 `app/service/adjustment_service.py` 如何在退货或补录时计算受影响的历史覆盖及后续调整。对照 `tests/integration/test_fulfilment_api.py` 与 `test_reconciliation.py` 查看输入、快照及预期结果。
+4. 单据导入走 `job_controller.py`、`JobService` 和 `app/common/jobs/runner.py`。读取、候选和人工复核各自留痕，只有提交业务草稿才关联单据。工作流恢复见 `tests/integration/test_job_recovery.py`，备份恢复见 `test_portable_backup.py`。
+
+订单、换算与核对的写入口共享 `ledger/global` 来源锁，确保读取余额到提交之间不会发生其他同类写入。新增操作应检查来源锁、版本、审计与迁移，并同步维护接口契约和回归测试。
 
 ## 供应商接口联调
 
@@ -215,7 +220,7 @@ uv run --locked python -m app.cli cleanup-files --min-age-hours 24
 
 新增及修改请求的data包含name和可选contact_info。修改采用完整资料提交，省略或传null会清空联系信息。每次新操作生成新的command_id，重试原操作复用原ID与请求内容。修改路径和DTO中的supplier_id须一致。列表默认offset=0、limit=20，limit范围1至100，offset范围0至PostgreSQL的有符号64位整数上限。
 
-SupplierListQO位于`app/domain/qo/supplier_list_qo.py`，SupplierVO和SupplierListVO位于`app/domain/vo/`，SupplierDO位于`app/entity/supplier_do.py`。CreateSupplierDTO和UpdateSupplierDTO位于`app/domain/dto/`，由Controller校验输入后交给用户手写的SupplierService业务方法。
+SupplierListQO位于`app/domain/qo/supplier_list_qo.py`，SupplierVO和SupplierListVO位于`app/domain/vo/`，SupplierDO位于`app/entity/supplier_do.py`。CreateSupplierDTO和UpdateSupplierDTO位于`app/domain/dto/`，由Controller校验输入后交给SupplierService业务方法。
 
 
 ## 单位接口联调
@@ -231,4 +236,4 @@ SupplierListQO位于`app/domain/qo/supplier_list_qo.py`，SupplierVO和SupplierL
 
 单位名称去除两端空格后为1至50字符，50字符沿用此前技术默认值。写入操作名为`units.create`与`units.update`，修改使用`SourceKeyDTO("unit", str(unit_id))`。成功响应和审计保存稳定ID、版本及ISO时间，重试复用原command_id和完整请求。分页offset范围为0至PG BIGINT最大值，limit为1至100。
 
-本轮226项真实PG集成及585项完整后端回归已通过，其中包含单位接口、迁移及既有功能回归。开发库已显式升级0005_units，正式发布结果由执行日志及发布记录提供。手写业务学习继续沿用中文注释和一类一文件规范。
+供应商与单位是早期迁移中的两组基础资料。启动当前后端时需迁移到完整的 Alembic 头版本，不能止于 `0005_units`。

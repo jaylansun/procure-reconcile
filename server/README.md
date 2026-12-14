@@ -41,7 +41,7 @@ PyCharm解释器选择`server/.venv/bin/python`（Windows为`.venv/Scripts/pytho
 
 每个DO、DTO、QO、VO独立建文件并保留对应的`_do.py`、`_dto.py`、`_qo.py`、`_vo.py`后缀。业务服务使用`*_service.py`与`*Service`类，数据库访问使用`*_repository.py`与`*Repository`类。新增类配中文文档字符串，说明用途。
 
-新增DO需要同步注册到`app/persistence/model_registry.py`，所有映射共享`app/entity/base_do.py`中的`BaseDO`。业务Service及Repository复用`CommandContext.session`，由`CommandExecutor`统一提交业务变更、命令记录和审计。金额与数量计算入口分别为`MoneyService`和`QuantityService`。业务手写与助手负责基础设施、迁移和测试的分工见[后端业务开发指南](../docs/backend-business-guide.md)。
+新增DO需要同步注册到`app/persistence/model_registry.py`，所有映射共享`app/entity/base_do.py`中的`BaseDO`。业务Service及Repository复用`CommandContext.session`，由`CommandExecutor`统一提交业务变更、命令记录和审计。金额与数量计算入口分别为`MoneyService`和`QuantityService`。具体调用顺序、迁移与测试入口见[后端业务开发指南](../docs/backend-business-guide.md)。
 
 ## 依赖变更
 
@@ -77,9 +77,21 @@ uv run --locked pytest
 
 `POST /api/v1/auth/login`取得随机会话，其他身份/工作台/退出请求使用Bearer；数据库仅存token的SHA-256哈希。多设备会话独立过期/失效。当前单API进程按来源限制失败登录，计数重启会重置，LAN仍须可信HTTPS。
 
-目前实现健康、配置、PG认证、命令幂等与事务、来源锁、审计、原件上传/下载及去重存储，以及供应商新增、修改、详情和分页接口。计量单位手写代码已补齐模型注册、迁移和四个HTTP接口，真实PG集成及本轮585项后端回归全部通过。物料、订单、收退货、对账业务和文件解析/OCR/工作流继续按规划推进。业务接入方式见[后端业务开发指南](../docs/backend-business-guide.md)。
+本版迁移头为 `0008_imports`。`0006_fulfilment` 增加物料、换算版本、订单和收退货，`0007_reconciliation` 增加核对、分配、确认和调整，`0008_imports` 增加原件任务和 LangGraph 检查点。各实例实际迁移版本请以就绪检查和发布记录核实。
 
-`PROCURE_MAINTENANCE_DIR`缺省为附件根的同级maintenance目录；正式API和维护工具共同挂载独立procure_files卷并使用UID10001。普通写入持有共享flock，持久维护标记开启后拒绝新写入，发布控制器独占排空后备份。`/health`保持存活，`/api/v1/system`在维护中返回ready=false及maintenance原因。坏标记或目录故障保持停写；后台任务以后必须接入同一门禁。
+| 业务入口（均在 `/api/v1` 下） | 能力与说明 |
+| --- | --- |
+| `/suppliers`、`/units`、`/materials`、`/conversions` | 基础资料、规格和物料单位换算版本 |
+| `/orders` | 草稿、生效、变更、收退货、处置、补交与冲销 |
+| `/files`、`/imports` | 原件去重、解析、OCR、证据预览、人工复核、取消及重试 |
+| `/settlements` | 账单与发票独立核对、差异解释、确认、跨期调整和导出 |
+| `/maintenance` | 兼容检查、脱敏诊断与业务备份，恢复到隔离实例见[恢复指南](../docs/backup-restore.md) |
+
+[接口契约](../contracts/openapi.json)与[后端业务指南](../docs/backend-business-guide.md)列明参数和调用关系。OCR 在 macOS 使用 Vision，在 Linux 镜像使用中英文 Tesseract。联网模型配置由 `app/config/import_settings.py` 读取。默认使用本地规则候选，真实模型效果待[专项验证](../docs/model-evaluation.md)。
+
+独立验收服务由仓库根 `pnpm acceptance:up` 管理，使用 `http://127.0.0.1:18082` 和 `.local/acceptance/login.txt`。此实例与日常开发、可清表测试库和正式服务各自独立。
+
+`PROCURE_MAINTENANCE_DIR`缺省为附件根的同级maintenance目录；正式API和维护工具共同挂载独立procure_files卷并使用UID10001。普通写入持有共享flock，持久维护标记开启后拒绝新写入，发布控制器独占排空后备份。`/health`保持存活，`/api/v1/system`在维护中返回ready=false及maintenance原因。坏标记或目录故障保持停写；导入任务及检查点写入也使用该门禁。
 
 ## 业务命令记录（D05子步骤）
 
@@ -100,18 +112,18 @@ uv run --locked pytest
 
 显式回收无元数据引用且超过宽限时间的物理对象：`uv run --locked python -m app.cli cleanup-files --min-age-hours 24`。受内容锁保护，不自动清理已有元数据的原件，也不在服务启动时回收。
 
-新增迁移后，开发库仍需在`server/`显式执行`uv run --locked alembic upgrade head`。本轮开发库已显式升级到0005_units。正式库通过受控发布流程迁移，实际版本由发布记录提供。就绪检查会同时核对迁移版本和命令表，旧结构或缺表保持未就绪。
+新增迁移后，开发库仍需在`server/`显式执行`uv run --locked alembic upgrade head`。正式库通过受控发布流程迁移，实际版本由发布记录提供。就绪检查会同时核对迁移版本和命令表，旧结构或缺表保持未就绪。
 
 uv约定依据：[项目结构](https://docs.astral.sh/uv/concepts/projects/layout/)、[锁定与同步](https://docs.astral.sh/uv/concepts/projects/sync/)、[Docker集成](https://docs.astral.sh/uv/guides/integration/docker/)。
 
 
 ### 供应商后端
 
-用户手写的供应商新增、修改、详情和列表业务整理在`app/service/supplier_service.py`的`SupplierService`中，通过`app/controller/supplier_controller.py`接入，数据库访问由`app/repository/supplier_repository.py`负责。`0004_suppliers`建立suppliers表，与`app/entity/supplier_do.py`中的SupplierDO对应。POST/PUT写入复用公共命令执行器、认证、来源锁、版本检查和审计，GET详情与分页使用已认证数据库会话。请求、查询、响应分别使用`app/domain/dto/`、`qo/`、`vo/`中的独立类型。联调路径与输入规则见[后端业务开发指南](../docs/backend-business-guide.md)。
+供应商新增、修改、详情和列表业务整理在`app/service/supplier_service.py`的`SupplierService`中，通过`app/controller/supplier_controller.py`接入，数据库访问由`app/repository/supplier_repository.py`负责。`0004_suppliers`建立suppliers表，与`app/entity/supplier_do.py`中的SupplierDO对应。POST/PUT写入复用公共命令执行器、认证、来源锁、版本检查和审计，GET详情与分页使用已认证数据库会话。请求、查询、响应分别使用`app/domain/dto/`、`qo/`、`vo/`中的独立类型。联调路径与输入规则见[后端业务开发指南](../docs/backend-business-guide.md)。
 
 
 ### 计量单位后端
 
-单位业务入口为`app/service/unit_service.py`的`UnitService`，数据库访问由`app/repository/unit_repository.py`的`UnitRepository`负责。`0005_units`建立与`app/entity/unit_do.py`一致的单位表。`app/controller/unit_controller.py`接入新增、修改、详情及分页，写入使用公共执行器及`unit`来源锁。UnitDTO、CreateUnitDTO和UpdateUnitDTO沿用用户手写内容，UnitListQO、UnitVO及UnitListVO位于对应domain目录。
+单位业务入口为`app/service/unit_service.py`的`UnitService`，数据库访问由`app/repository/unit_repository.py`的`UnitRepository`负责。`0005_units`建立与`app/entity/unit_do.py`一致的单位表。`app/controller/unit_controller.py`接入新增、修改、详情及分页，写入使用公共执行器及`unit`来源锁。UnitDTO、CreateUnitDTO和UpdateUnitDTO位于对应的 DTO 目录，UnitListQO、UnitVO及UnitListVO位于对应domain目录。
 
-本轮226项真实PG集成和585项完整后端回归已通过，发布结果见执行日志及Jenkins记录。模型注册、迁移和接口完成属于D09b后端节点，客户端管理与选择组件继续在D09e验收。单位名称最多50字符沿用此前代码的技术默认值。
+单位名称上限 50 个字符是技术默认值。桌面资料管理和选择组件位于 `client/src/features/catalog/`。各轮测试和发布结果见[执行日志](../docs/execution-log.md)。

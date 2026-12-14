@@ -2,13 +2,23 @@
 
 本地采购管理与智能对账桌面应用。桌面端：Tauri 2 + React + TypeScript；服务端：FastAPI + PostgreSQL。开发时由 PyCharm 和 VS Code 分别启动服务与客户端，部署时服务进入本机 OrbStack Docker。
 
-当前已建立连接设置、真实服务握手、单管理员登录，以及后端命令幂等、事务/来源锁、审计和原件上传下载公共代码，并提供Jenkins构建及受控Docker发布入口；实际验收范围见执行日志。供应商、订单、收退货、核对、文件解析和AI按规划逐步开发。
+桌面端已接入基础资料、订单与收退货、对账单与发票独立核对、跨期调整、原件导入复核、核对导出和备份。扫描件和图片可本地 OCR，缺少联网模型配置时使用规则候选，人工复核后才转入业务草稿。
+
+## 本机验收
+
+在已准备好 Node、pnpm 和 Docker 的服务 Mac 上，从仓库根执行 `pnpm acceptance:up`。首次运行会构建镜像、创建独立数据库和附件卷、迁移并初始化单独的验收账号。
+
+1. 打开「采购对账工作台 · 验收」，确认连接 `http://127.0.0.1:18082`。需要自行构建此 Mac 应用时使用 `pnpm package:acceptance`。
+2. 账号和密码分别保存在本机 `.local/acceptance/login.txt` 的第一、二行。请勿分享或提交此文件。
+3. 按[验收说明](docs/acceptance.md)完成手工采购、核对与调整，再试[模拟单据](docs/evaluation-baseline.md)和[备份恢复](docs/backup-restore.md)。`pnpm acceptance:stop` 只停止验收服务并保留数据。
+
+验收实例使用独立开发配置。日常开发 API 为 `127.0.0.1:18081`，正式局域网入口使用 HTTPS 18443。2026 年 12 月 14 日的[解析器实测](docs/parser-comparison.md)使用模拟原件。[真实模型效果](docs/model-evaluation.md)、三端实机安装及本轮 Jenkins 正式发布仍待核验。构建与回归结果以[执行日志](docs/execution-log.md)为准。
 
 ## 目录
 
 - `client/`：桌面界面与Rust原生连接桥。
 - `server/`：Python API、PostgreSQL迁移、管理员与会话。
-- `deploy/`：独立开发/测试/部署容器配置，LAN TLS配置草案。
+- `deploy/`：开发、测试、验收和正式部署的容器配置及局域网 TLS 入口。
 - `scripts/`：独立启动、检查及开发配置生成入口。
 - `docs/implementation-plan.md`：已确认需求与58项实施任务。
 - `docs/execution-log.md`：本轮实际修改、验收及下一步。
