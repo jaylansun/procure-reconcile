@@ -7,7 +7,7 @@ from uuid import UUID
 
 from app.common.order_fields import decimal_text
 from app.repository.settlement_repository import SettlementRepository
-from app.service.adjustment_service import remaining
+from app.service.adjustment_service import coverage, remaining
 from app.service.conversion_service import ConversionService
 
 
@@ -28,7 +28,7 @@ class SourceCandidateService:
             used[a.receipt_id] += a.quantity
         adjustments = defaultdict(list)
         for a in self.repo.adjustments(kind, ids):
-            used[a.receipt_id] += a.quantity if a.quantity < 0 else remaining(a)
+            used[a.receipt_id] += coverage(a)
             if remaining(a) > 0:
                 adjustments[a.receipt_id].append(a)
         for row in rows:

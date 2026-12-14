@@ -297,6 +297,6 @@ class FulfilmentService:
                 previous,
                 command.business_date,
                 command.reason or "登记收货",
-                reversal=command.action == "reverse",
+                reversed_event=source if command.action == "reverse" else None,
             )
         return result

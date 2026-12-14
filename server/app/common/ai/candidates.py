@@ -42,6 +42,10 @@ _COLUMNS = {
     "gross": ("含税金额", "金额", "价税合计", "合计金额", "gross", "amount", "total"),
 }
 _LABELS = {text: key for key, labels in _COLUMNS.items() for text in labels}
+_PAGE_MARKER = re.compile(
+    r"(?:page\s*\d+(?:\s*(?:of|/)\s*\d+)?|第\s*\d+\s*页(?:\s*共\s*\d+\s*页)?)",
+    re.I,
+)
 _HEADERS = {
     "number": r"单据编号|发票号码|账单号|编号|单号|invoice(?:\s*no\.?)?|number",
     "supplier": r"供应商(?:名称)?|销售方|supplier|vendor",
@@ -69,7 +73,7 @@ def _groups(items):
         elif "box" in item:
             pages[item["page"]].append(item)
     for (sheet, _), parts in rows.items():
-        yield sheet, sorted(parts, key=lambda e: e["column"])
+        yield sheet, sorted(parts, key=lambda e: e["column"]), False
 
     # 使用实际字高合并同一行的 OCR 片段，避免固定栅格把基线相近的词拆成两笔。
     def center(e):
@@ -81,11 +85,13 @@ def _groups(items):
             if current and center(block) - center(current[0]) > 0.55 * min(
                 current[0]["box"][3], block["box"][3]
             ):
-                yield page, sorted(current, key=lambda e: e["box"][0])
+                yield page, sorted(current, key=lambda e: e["box"][0]), False
                 current = []
             current.append(block)
         if current:
-            yield page, sorted(current, key=lambda e: e["box"][0])
+            # 仅把页面最末一行且位于底部十分之一的文本视为潜在页脚。
+            at_bottom = all(center(e) >= 0.90 for e in current)
+            yield page, sorted(current, key=lambda e: e["box"][0]), at_bottom
 
 
 def _number(value, places):
@@ -122,7 +128,7 @@ def by_rules(evidence):
     """识别可解释的表头，字段缺失不自动填入零或猜测单位。"""
     output = {"lines": [], "evidence_ids": []}
     columns = {}
-    for sheet, parts in _groups(evidence):
+    for sheet, parts, at_bottom in _groups(evidence):
         excel = "sheet" in parts[0]
         words = (
             [e["text"].strip() for e in parts]
@@ -163,6 +169,9 @@ def by_rules(evidence):
                 if field in ("material", "unit")
                 else _number(value, {"gross": 2, "tax_percent": 4}.get(field, 6))
             )
+        # OCR 可能把 Page 1 连写或拆成两个框。保留原证据与有明确数量的商品。
+        if at_bottom and not row.get("quantity") and _PAGE_MARKER.fullmatch(" ".join(words)):
+            continue
         if row.get("material"):
             if len(output["lines"]) >= MAX_CANDIDATE_LINES:
                 raise CandidateLimitError()

@@ -329,3 +329,58 @@ def test_excel_adjacent_document_date(label):
     assert candidate["document_date"] == "2026-12-14"
     assert candidate["number"] == "AA-09"
     assert all(e["id"] in candidate["evidence_ids"] for e in result["evidence"] if e["row"] == 3)
+
+
+@pytest.mark.parametrize("footer", [("Page", "1"), ("Page1",), ("Page 1 of 3",), ("第 1 页",)])
+def test_scanned_pdf_page_marker_is_evidence_only(footer):
+    """同一页的英文页脚可被 OCR 拆分或连写，均应只在证据中保留。"""
+    import copy
+
+    evidence = [
+        {
+            "id": "head",
+            "page": 1,
+            "box": [0.1, 0.4, 0.8, 0.03],
+            "text": "Material Unit Quantity Price",
+        },
+        {"id": "row", "page": 1, "box": [0.1, 0.7, 0.8, 0.03], "text": "Bolt pcs 20 8"},
+    ]
+    evidence.extend(
+        {"id": f"foot{i}", "page": 1, "box": [0.46 + i * 0.06, 0.946, 0.055, 0.035], "text": part}
+        for i, part in enumerate(footer)
+    )
+    original = copy.deepcopy(evidence)
+    lines = by_rules(evidence)["lines"]
+    assert [row["material"] for row in lines] == ["Bolt"]
+    assert lines[0]["evidence_ids"] == ["row"]
+    assert evidence == original
+
+
+def test_page_named_products_remain_in_document_body_and_tables():
+    """正文、带完整数量的商品和 Excel 明细不能按页脚丢弃。"""
+    evidence = [
+        {
+            "id": "h1",
+            "page": 1,
+            "box": [0.1, 0.4, 0.8, 0.03],
+            "text": "Material Unit Quantity Price",
+        },
+        {"id": "a", "page": 1, "box": [0.1, 0.7, 0.8, 0.03], "text": "Page1"},
+        {"id": "b", "page": 1, "box": [0.1, 0.93, 0.8, 0.03], "text": "Page pcs 1 2"},
+        {"id": "h2", "page": 2, "box": [0.1, 0.4, 0.8, 0.03], "text": "Material Quantity"},
+        {"id": "c", "page": 2, "box": [0.1, 0.93, 0.8, 0.03], "text": "Page 1"},
+    ]
+    lines = by_rules(evidence)["lines"]
+    assert [(row["material"], row["quantity"]) for row in lines] == [
+        ("Page1", ""),
+        ("Page", "1"),
+        ("Page", "1"),
+    ]
+    wb = Workbook()
+    wb.active.append(["物料", "数量"])
+    wb.active.append(["Page", 1])
+    data = io.BytesIO()
+    wb.save(data)
+    assert (
+        by_rules(parse(data.getvalue(), "test.xlsx")["evidence"])["lines"][0]["material"] == "Page"
+    )
